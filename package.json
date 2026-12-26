@@ -1,0 +1,8 @@
+{
+  "name": "rocket-league-stick-drift-monitor",
+  "version": "0.1.0",
+  "description": "Live controller test for Rocket League: finds stick drift, dropouts, jitter and double-firing buttons on the PS5 DualSense while you play.",
+  "private": true,
+  "license": "MIT",
+  "scripts": {"test": "node --test test/watch.test.js"}
+}
