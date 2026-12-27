@@ -4,7 +4,7 @@
 
 ### [▶ Start it in your browser](https://bgsntbkx4r-cell.github.io/rocket-league-stick-drift-monitor/)
 
-No install, no mod, no account. For Chrome and Edge on a PC, in English and German.
+No install, no mod, no account. For Chrome and Edge on a PC, by cable or Bluetooth, in English and German.
 
 ![Live mode of the Stick Drift Monitor: both sticks of a PS5 DualSense and a warning that the left stick signal drops out](docs/live.png)
 
@@ -28,14 +28,15 @@ All of this can come from a worn controller. The monitor tells you which part it
 | **Short reach** | Slower turns to one side | Forty pushes in one direction never reach the edge |
 | **Double-firing button** | Unwanted double jumps | A press comes back faster than a finger can |
 | **Weak or sticky trigger** | Not full throttle, or never quite off it | R2 and L2 do not travel all the way |
-| **Loose cable** | Input freezes | The connection drops for a moment |
+| **Stalling Bluetooth** | Inputs arrive late | The controller's own clock shows how long each reading was held up |
+| **Loose cable or empty battery** | Input freezes | The connection drops for a moment |
 
 ## How to use it
 
-1. Connect the controller by USB and close DS4Windows, which changes the readings.
-2. [Open the page](https://bgsntbkx4r-cell.github.io/rocket-league-stick-drift-monitor/) in Chrome or Edge and press any button on the controller.
+1. Connect the controller by USB or pair it over Bluetooth in Windows. Close DS4Windows, which changes the readings.
+2. [Open the page](https://bgsntbkx4r-cell.github.io/rocket-league-stick-drift-monitor/) in Chrome or Edge. By cable, press any button on the controller. Over Bluetooth, press **Connect over Bluetooth** and pick it from the list.
 3. Pick a mode:
-   - **Watch live** runs beside the game. Enter your Rocket League deadzone and play. If something is wrong, it waits for the next break in play, lets the controller vibrate briefly and shows what helps. Keep the window visible, for example on a second monitor. The browser stops passing on controller data when it is minimized or fully covered.
+   - **Watch live** runs beside the game. Enter your Rocket League deadzone and play. If something is wrong, it waits for the next break in play, plays a short sound and shows what helps. Over Bluetooth, or by cable after pressing **Connect directly**, it keeps measuring while its window is covered or minimized. Otherwise keep the window visible, for example on a second monitor.
    - **Guided test** takes one to two minutes and gives a full diagnosis for both sticks. Good before a match, or to compare before and after cleaning.
 
 ![Result of the guided test: the right stick signal jumps, which points to a worn potentiometer](docs/guided-test.png)
@@ -58,7 +59,13 @@ If the jump button bounces, one press arrives as two. The monitor counts presses
 
 ### How do I test a PS5 controller for stick drift on PC?
 
-Connect it by USB, open the page, press any button and start the guided test.
+Connect it by USB or Bluetooth, open the page and start the guided test.
+
+### Does it work over Bluetooth?
+
+Yes, in Chrome and Edge, with the DualSense. Seen from outside, a stalling radio link looks much like a broken stick: nothing for a moment, then a jump. So the monitor reads the controller's own reports, which carry a clock, and can tell the two apart. It also shows how often and by how much your inputs arrived late.
+
+It only listens. A command sent over Bluetooth could switch the controller to a format that some games cannot read, and it would stay that way until it reconnects.
 
 ### Does calibrating fix stick drift?
 
@@ -74,7 +81,7 @@ It is built for the PS5 DualSense on a PC. Other controllers that the browser re
 
 ## How reliable is it?
 
-This is an early version. In 60 simulated hours of healthy play it raised no false alarm, and it found every fault built into the simulation. Testing with real controllers has only just begun. The limits are rules of thumb, not figures from Sony.
+This is an early version. In 60 simulated hours of healthy play by cable and 60 over a stalling Bluetooth link, it never blamed a healthy stick, and it found every fault built into the simulation. Testing with real controllers has only just begun, and Bluetooth is brand new: so far it has only seen simulated reports. The limits are rules of thumb, not figures from Sony.
 
 **Got a false alarm, or did it miss something?** Please [open an issue](https://github.com/bgsntbkx4r-cell/rocket-league-stick-drift-monitor/issues) and attach the file you get from **Download recording**. It holds the stick readings, not your name or your matches.
 
@@ -89,10 +96,11 @@ Plain HTML and JavaScript, no build step. Open `index.html` in Chrome or Edge, o
 | File | What it does |
 | --- | --- |
 | `watch.js` | The live detection. Takes readings, reports faults, knows nothing about the page |
+| `direct.js` | Reads the raw reports of a DualSense over Bluetooth or cable. Only listens |
 | `app.js` | The page: reading the controller, drawing, guided test, live mode |
 | `words.js` | All texts in English and German. Translations are welcome |
 | `host.js` | Where results are kept |
-| `test/` | A simulated player on a mechanical model of a stick, with built-in faults |
+| `test/` | A simulated player on a mechanical model of a stick, with built-in faults and a radio link that stalls |
 
 Run the checks with `npm test` (Node 20 or newer, nothing to install).
 

@@ -75,10 +75,10 @@ figcaption b{font-weight:600}figcaption span{color:var(--soft)}
 </style>
   <section class="cue" aria-label="Status">
     <p id="num">Getting ready</p>
-    <p id="cue" aria-live="polite">Connect your controller by USB and press any button.</p>
-    <p id="hint">Use a cable that carries data, not a charge-only one. Close DS4Windows first, it changes the readings.</p>
+    <p id="cue" aria-live="polite">Connect your controller.</p>
+    <p id="hint">By cable: plug it in and press any button. Over Bluetooth: pair it in Windows first, then connect it here. Close DS4Windows, it changes the readings.</p>
     <div class="bar" id="bar" hidden><i></i></div>
-    <div class="btns"><button id="watch" hidden>Watch live</button><button id="seen" hidden>Got it</button><button id="go" class="quiet" hidden>Guided test</button><button id="skip" class="quiet" hidden>Skip</button><button id="stop" class="quiet" hidden>Cancel</button></div>
+    <div class="btns"><button id="watch" hidden>Watch live</button><button id="seen" hidden>Got it</button><button id="go" class="quiet" hidden>Guided test</button><button id="direct" hidden>Connect over Bluetooth</button><button id="skip" class="quiet" hidden>Skip</button><button id="stop" class="quiet" hidden>Cancel</button></div>
   </section>
 </div>
 
@@ -122,15 +122,15 @@ figcaption b{font-weight:600}figcaption span{color:var(--soft)}
   <div class="cols">
     <div><h2 data-t="bL">Left stick</h2><ul class="checks" id="bL"></ul></div>
     <div><h2 data-t="bR">Right stick</h2><ul class="checks" id="bR"></ul></div>
-    <div><h2 data-t="bT">Triggers, buttons, cable</h2><ul class="checks" id="bT"></ul></div>
+    <div><h2 data-t="bT">Triggers, buttons, connection</h2><ul class="checks" id="bT"></ul></div>
   </div>
   <div class="logs">
     <div><h2 data-t="log">Messages</h2><ol id="log"></ol></div>
     <div class="set"><h2 data-t="set">Settings</h2>
       <label for="dz"><span data-t="dz">Deadzone in Rocket League</span><input id="dz" type="number" min="0.01" max="0.9" step="0.01" value="0.10" inputmode="decimal"></label>
       <label for="sPause"><input type="checkbox" id="sPause" checked><span data-t="sPause">Only speak up during breaks in play</span></label>
-      <label for="sBuzz"><input type="checkbox" id="sBuzz" checked><span data-t="sBuzz">Let the controller vibrate briefly</span></label>
-      <label for="sTone"><input type="checkbox" id="sTone"><span data-t="sTone">Play a sound</span></label>
+      <label for="sBuzz" id="buzzRow" hidden><input type="checkbox" id="sBuzz" checked><span data-t="sBuzz">Let the controller vibrate briefly</span></label>
+      <label for="sTone"><input type="checkbox" id="sTone" checked><span data-t="sTone">Play a sound</span></label>
       <label for="sAuto" id="autoRow" hidden><input type="checkbox" id="sAuto"><span data-t="sAuto">Start watching as soon as a controller is there</span></label>
     </div>
   </div>
@@ -178,6 +178,7 @@ article h3{font-weight:600;font-size:16px;color:var(--soft)}
 <section id="app" class="band">
   <h2 data-t="app">Run it beside the game</h2>
   <p id="appText">Live mode measures while this window is visible, for example on your second monitor. When it is minimized or fully covered, the browser stops passing on controller data.</p>
+  <button id="appBtn" hidden></button>
 </section>
 <section class="band notes">
   <h2 data-t="read">How to read the numbers</h2>
@@ -198,7 +199,8 @@ footer{color:var(--soft);font-size:15px}footer p{max-width:80ch;padding-bottom:6
     <div><dt>Why does my car turn by itself in Rocket League?</dt><dd>Almost always because the left stick no longer rests in the middle and your deadzone is smaller than that offset. Put the controller down and read the resting position above. If it is higher than your in-game deadzone, the car steers without you. Raising the deadzone just above that number is a quick fix. After that, calibrate the stick or clean its potentiometer.</dd></div>
     <div><dt>What is the best controller deadzone for Rocket League?</dt><dd>The smallest one your controller can hold. The game starts at 0.30, many competitive players use 0.05 to 0.10. That only works while the stick rests inside that value. Enter your deadzone in live mode and the monitor warns you before drift gets there.</dd></div>
     <div><dt>Why does my car randomly double jump?</dt><dd>If the jump button bounces, one press arrives as two and the game sees a double jump. The monitor counts presses that come back faster than a finger can. If nothing shows up here, look at your dodge deadzone instead.</dd></div>
-    <div><dt>How do I test a PS5 controller for stick drift on PC?</dt><dd>Connect the DualSense by USB, open this page in Chrome or Edge, press any button and start the guided test. It takes one to two minutes and tells you whether the stick needs calibrating, cleaning or replacing.</dd></div>
+    <div><dt>How do I test a PS5 controller for stick drift on PC?</dt><dd>Connect the DualSense by USB or Bluetooth, open this page in Chrome or Edge and start the guided test. It takes one to two minutes and tells you whether the stick needs calibrating, cleaning or replacing.</dd></div>
+    <div><dt>Does it work over Bluetooth?</dt><dd>Yes, in Chrome and Edge. Pair the DualSense in Windows, press “Connect over Bluetooth” on this page and pick the controller. The monitor then tells a stalling radio link from a broken stick and shows how late your inputs arrived. It only listens. A command sent over Bluetooth could switch the controller to a format that some games cannot read.</dd></div>
     <div><dt>Does calibrating fix stick drift?</dt><dd>Only if the center has moved and the signal is steady. If the signal jumps or drops out, the potentiometer inside the stick is worn or dirty, and calibrating does not help. The guided test tells the two apart.</dd></div>
     <div><dt>Can I use it online with Easy Anti-Cheat?</dt><dd>The monitor reads the controller the same way any online controller test does. It is not a mod and never touches the game. We have not found an official statement from Psyonix about companion tools like this, so ask the tournament admin before official matches.</dd></div>
     <div><dt>Does it work with Xbox and PS4 controllers?</dt><dd>It is built for the PS5 DualSense. Other controllers that your browser recognizes as a standard gamepad should work as well, but have not been tested yet.</dd></div>
@@ -211,7 +213,8 @@ footer{color:var(--soft);font-size:15px}footer p{max-width:80ch;padding-bottom:6
     <div><dt>Warum lenkt mein Auto in Rocket League von selbst?</dt><dd>Fast immer, weil der linke Stick nicht mehr in der Mitte ruht und deine Deadzone kleiner ist als dieser Versatz. Leg den Controller hin und lies oben die Ruhelage ab. Liegt sie über deiner Deadzone, lenkt das Auto ohne dich. Die Deadzone knapp darüber zu stellen, hilft sofort. Danach den Stick kalibrieren oder das Potentiometer reinigen.</dd></div>
     <div><dt>Welche Deadzone ist die beste für Rocket League?</dt><dd>Die kleinste, die dein Controller hält. Das Spiel startet mit 0,30, viele Wettkampfspieler nutzen 0,05 bis 0,10. Das klappt nur, solange der Stick innerhalb dieses Werts ruht. Trag deine Deadzone im Live-Modus ein, dann warnt dich die Überwachung, bevor der Drift dort ankommt.</dd></div>
     <div><dt>Warum macht mein Auto zufällig Doppelsprünge?</dt><dd>Wenn die Sprungtaste prellt, kommt ein Druck doppelt an und das Spiel sieht einen Doppelsprung. Die Überwachung zählt Drücke, die schneller wiederkommen, als ein Finger kann. Taucht hier nichts auf, schau dir die Dodge Deadzone an.</dd></div>
-    <div><dt>Wie teste ich einen PS5-Controller am PC auf Stick-Drift?</dt><dd>DualSense per USB anschließen, diese Seite in Chrome oder Edge öffnen, eine Taste drücken und den geführten Test starten. Er dauert ein bis zwei Minuten und sagt dir, ob der Stick kalibriert, gereinigt oder getauscht werden muss.</dd></div>
+    <div><dt>Wie teste ich einen PS5-Controller am PC auf Stick-Drift?</dt><dd>DualSense per USB oder Bluetooth verbinden, diese Seite in Chrome oder Edge öffnen und den geführten Test starten. Er dauert ein bis zwei Minuten und sagt dir, ob der Stick kalibriert, gereinigt oder getauscht werden muss.</dd></div>
+    <div><dt>Geht es per Bluetooth?</dt><dd>Ja, in Chrome und Edge. Kopple den DualSense in Windows, drück auf dieser Seite „Per Bluetooth verbinden“ und wähl den Controller aus. Die Überwachung unterscheidet dann stockenden Funk von einem defekten Stick und zeigt, wie spät deine Eingaben ankamen. Sie hört nur zu. Ein Befehl über Bluetooth könnte den Controller auf ein Format umschalten, das manche Spiele nicht lesen.</dd></div>
     <div><dt>Hilft Kalibrieren gegen Stick-Drift?</dt><dd>Nur wenn die Mitte verschoben, das Signal aber ruhig ist. Springt das Signal oder setzt es aus, ist das Potentiometer im Stick verschlissen oder verschmutzt, dann hilft Kalibrieren nicht. Der geführte Test unterscheidet beides.</dd></div>
     <div><dt>Darf ich es online mit Easy Anti-Cheat nutzen?</dt><dd>Die Überwachung liest den Controller genauso wie jeder Controller-Test im Browser. Sie ist keine Mod und greift nicht ins Spiel ein. Eine offizielle Aussage von Psyonix zu solchen Begleitprogrammen haben wir nicht gefunden, frag also vor offiziellen Matches die Turnierleitung.</dd></div>
     <div><dt>Geht es mit Xbox- und PS4-Controllern?</dt><dd>Gebaut ist es für den DualSense der PS5. Andere Controller, die dein Browser als Standard-Gamepad erkennt, sollten auch gehen, sind aber noch nicht getestet.</dd></div>
@@ -226,6 +229,7 @@ footer{color:var(--soft);font-size:15px}footer p{max-width:80ch;padding-bottom:6
 
 <script src="words.js"></script>
 <script src="watch.js"></script>
+<!-- web --><script src="direct.js"></script><!-- /web -->
 <script src="host.js"></script>
 <script src="app.js"></script>
 </body>

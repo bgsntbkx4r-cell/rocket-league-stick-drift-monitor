@@ -1,5 +1,7 @@
 /* Watches a controller during normal play and works out, from the inputs alone, whether something is broken.
    feed({t, v: [lx, ly, rx, ry], z: [l2, r2], b: bitmask, fresh}) with t in ms and -1..1 / 0..1 values.
+   Readings from raw reports (direct.js) also say exact (none is left out) and timed (t is when the controller took it, not when it
+   arrived). Over Bluetooth they add radio, late (by how many ms it was held up) and squeezed (piled up, so its time says nothing).
    opt: deadzone() gives the deadzone set in the game, words() the texts (see words.js), raise(find) is called for every find.
    No DOM in here, so the logic can be tested on its own (npm test).
 
@@ -8,23 +10,26 @@
    - Drift:   the stick lies perfectly still, but not in the middle, again and again. A resting thumb varies, drift does not.
    - Jitter:  the value flickers from report to report while the stick is hardly moving.
    - Reach:   full throws in one direction all day, but never in the opposite one.
-   - Bounce:  a button is released and pressed again faster than a finger can. */
+   - Bounce:  a button is released and pressed again faster than a finger can.
+   Over Bluetooth, a stalling link looks much like a dropout: nothing for a while, then a jump. What a stall could have caused is
+   therefore never blamed on the stick. The stalls themselves are counted and reported as what they are. */
 function makeWatch(opt) {
   const TRIG = ['L2', 'R2'], BUTTONS = 18, MIN = 60000, W = () => opt.words(), pc = v => W().pc(v);
   const pick = (a, p) => { const s = a.slice().sort((x, y) => x - y); return s[Math.floor(p * (s.length - 1) + .5)]; };
 
-  const axis = () => ({T: [], V: [], i: 0, hits: [], at: -1e9, sd: []});
+  const axis = () => ({T: [], V: [], i: 0, hits: [], at: -1e9, sd: [], J: []});
   const stick = () => ({ax: [axis(), axis()], from: 0, lo: [9, 9], hi: [-9, -9], sum: [0, 0], n: 0, evAt: 0, ev: [], rests: 0,
     R: [], fastAt: -1e9, jit: [], anchor: [0, 0], push: [0, 1, 2, 3].map(() => ({on: false, peak: 0, list: [], full: 0, n: 0}))});
   const st = {L: stick(), R: stick()};
   const trig = TRIG.map(() => ({on: false, peak: 0, list: [], n: 0, low: [9, 9, 9], pulls: [0, 0, 0]}));
   const btn = Array.from({length: BUTTONS}, () => ({held: -1e9, down: false, hits: [], n: 0}));
   const conn = {lost: 0, goneAt: 0, gaps: [], said: 0}, level = {}, snips = [];
-  let first = null, last = 0, sec = 0, rate = 0, freshAt = 0, activeAt = 0, bucket = 0; const chg = [];
+  const air = {on: false, at: -1e9, hits: []};             // the radio link: [when, by how many ms]
+  let first = null, last = 0, sec = 0, rate = 0, freshAt = 0, activeAt = 0, bucket = 0, mud = -1e9, cable = false, timed = false; const chg = [];
 
   function raise(key, lv, name, ...facts) {                // tells the page once per step up; name picks the text in words.js
     if ((level[key] || 0) >= lv) return;
-    const [title, text, fix] = W().find[name](...facts); level[key] = lv; opt.raise({key, level: lv, title, text, fix, t: last});
+    const [title, text, fix] = W().find[name](...facts); level[key] = lv; opt.raise({key, level: lv, title, text, fix, t: last, timed});
   }
 
   /* ---- dropouts ---- */
@@ -35,13 +40,13 @@ function makeWatch(opt) {
   function glitch(a, t, v) {                               // judged a moment late, because it needs to see what follows
     const T = a.T, V = a.V, quick = rate >= 150, rest = quick ? 10 : 20; T.push(t); V.push(v); if (T.length > 90) { T.shift(); V.shift(); a.i = Math.max(0, a.i - 1); }
     let found = 0; while (a.i < V.length - 1 && t - T[a.i] >= rest) { const n = a.i++; if (n < 3 || !still(T, V, n, 1, rest)) continue;
-      for (let p = n - 1; p >= 1 && T[n] - T[p] <= 44; p--) {                                // away and back again
-        if (Math.abs(V[n] - V[p]) > .1 || !still(T, V, p, -1, rest)) continue; const w = T[n] - T[p];
+      for (let p = n - 1, hi = -9, lo = 9; p >= 1 && T[n] - T[p] <= (timed ? 44 : 27); hi = Math.max(hi, V[p]), lo = Math.min(lo, V[p]), p--) {   // away and back again
+        if (Math.abs(V[n] - V[p]) > .1 || Math.max(hi - Math.min(V[n], V[p]), Math.max(V[n], V[p]) - lo) < .2 || !still(T, V, p, -1, rest)) continue; const w = T[n] - T[p];
         let m = 0; for (let j = p + 1; j < n; j++) m = Math.max(m, Math.abs(V[j] - V[p] - (V[n] - V[p]) * (T[j] - T[p]) / w));
         if (m >= (w > 27 ? .5 : quick ? .2 : .35)) { found = Math.max(found, m); break; }
       }
       const d = Math.abs(V[n] - V[n - 1]);                                                  // or one clean step from rest to rest
-      if (quick && d >= .35 && T[n] - T[n - 1] < 9 && still(T, V, n - 1, -1, 12)) found = Math.max(found, d); }
+      if (quick && timed && d >= .35 && T[n] - T[n - 1] < 9 && still(T, V, n - 1, -1, 12)) found = Math.max(found, d); }
     return found;
   }
   function hit(k, i, t, size) {
@@ -51,6 +56,14 @@ function makeWatch(opt) {
     const n = a.hits.length;
     if (n >= 3) raise('glitch' + k + i, 2, 'drop2', W().side[k], n, W().axis[i]);
     else raise('glitch' + k + i, 1, 'drop1', W().side[k], W().axis[i]);
+  }
+
+  /* ---- the radio link ---- */
+  function stall(t, ms) {                                  // one stall counts once, however many reports it held up
+    const h = air.hits, q = h[h.length - 1]; if (q && t - air.at < 250) { air.at = t; q[1] = Math.max(q[1], ms); return; }
+    air.at = t; h.push([t, ms]); while (t - h[0][0] > 10 * MIN) h.shift();
+    const worst = Math.round(Math.max(...h.map(p => p[1])));
+    if (h.length >= 20) raise('air', 2, 'air2', h.length, worst); else if (h.length >= 5) raise('air', 1, 'air1', h.length, worst);
   }
 
   /* ---- where the stick lies when nobody touches it ---- */
@@ -106,7 +119,7 @@ function makeWatch(opt) {
       if (i === 6 || i === 7) continue;
       const q = btn[i], d = !!(b >> i & 1), gap = t - q.held; if (d) q.held = t; if (d === q.down) continue; q.down = d;
       if (!d) continue; q.n++;                             // gap: since it was last seen pressed, so a pause in reading cannot fake a bounce
-      if (gap >= 32 || rate < 100) continue;
+      if (gap >= 32 || rate < 100 || t - mud < 80) continue;
       q.hits.push(t); while (t - q.hits[0] > 30 * MIN) q.hits.shift();
       if (q.hits.length >= 3) raise('btn' + i, 2, 'btn2', opt.button(i), q.hits.length, i === 0);
       else raise('btn' + i, 1, 'btn1', opt.button(i));
@@ -126,25 +139,32 @@ function makeWatch(opt) {
 
   function feed(s) {
     const t = s.t; if (first === null) { first = sec = activeAt = t; }
-    if (s.fresh && last && s.exact && t - last > 40 && !conn.goneAt) { conn.gaps.push(t); while (t - conn.gaps[0] > 10 * MIN) conn.gaps.shift(); if (conn.gaps.length >= 5) raise('gaps', 1, 'gaps'); }
+    const hole = last ? t - last : 0; if (s.exact) air.on = !!s.radio; timed = s.timed || cable;
+    if (s.exact && !conn.goneAt && hole < 1000) {
+      if (s.radio) { if (s.late > 40 || hole > 40) stall(t, Math.max(s.late, hole > 40 ? hole : 0)); }
+      else if (hole > 40) { conn.gaps.push(t); while (t - conn.gaps[0] > 10 * MIN) conn.gaps.shift(); if (conn.gaps.length >= 5) raise('gaps', 1, 'gaps'); }
+    }
+    if (s.squeezed || (!timed && s.fresh && t - freshAt > 18)) mud = t;                  // a stall may lie right before this, nobody can tell
     if (last && t - last > 500) { activeAt = t; for (const k of ['L', 'R']) Object.assign(st[k], {from: t, lo: [9, 9], hi: [-9, -9], sum: [0, 0], n: 0, evAt: 0, R: []}); }
     last = t; if (s.fresh) { if (t - freshAt < 40) { chg.push(t - freshAt); if (chg.length > 400) chg.shift(); } freshAt = t; }
-    if (t - sec >= 1000) { sec = t; if (chg.length > 60) rate = 1000 / Math.max(.5, pick(chg, .15)); everySecond(t); }
+    if (t - sec >= 1000) { sec = t; if (chg.length > 60) { rate = 1000 / Math.max(.5, pick(chg, .15)); cable = chg.filter(d => Math.abs(d - 4 * Math.round(d / 4)) < .6).length > .8 * chg.length; } everySecond(t); }
     if (s.b || s.z[0] > .05 || s.z[1] > .05) activeAt = t;
     ['L', 'R'].forEach((k, j) => { const q = st[k], x = s.v[2 * j], y = s.v[2 * j + 1];
-      if (s.fresh || rate >= 150) for (const i of [0, 1]) { const a = q.ax[i], v = s.v[2 * j + i], g = glitch(a, t, v); if (g) hit(k, i, t, g);
-        const n = a.V.length - 2; if (n > 0 && a.T[n + 1] - a.T[n - 1] < 13) a.sd.push(Math.abs(a.V[n] - (a.V[n - 1] + a.V[n + 1]) / 2)); }
+      if (s.fresh || rate >= 150) for (const i of [0, 1]) { const a = q.ax[i], v = s.v[2 * j + i], g = glitch(a, t, v), J = a.J; if (g && t - mud > 80) hit(k, i, t, g);
+        if (J.length && t - J[J.length - 1][0] < 3.4) continue; J.push([t, v]); if (J.length > 3) J.shift();       // jitter: a look every 4 ms, however many there are
+        if (J.length === 3 && J[2][0] - J[0][0] < 13) a.sd.push(Math.abs(J[1][1] - (J[0][1] + J[2][1]) / 2)); }
       rest(k, q, t, x, y); reach(k, q, x, y);
       if (Math.abs(x - q.anchor[0]) > .15 || Math.abs(y - q.anchor[1]) > .15) { q.anchor = [x, y]; activeAt = t; } });
     pulls(0, s.z[0]); pulls(1, s.z[1]); buttons(t, s.b);
   }
   function gone(t) { if (!conn.goneAt) conn.goneAt = t; }
   function back(t) { if (!conn.goneAt) return; const d = t - conn.goneAt; conn.goneAt = 0; conn.lost++; last = t;
-    for (const k of ['L', 'R']) for (const a of st[k].ax) { a.T.length = 0; a.V.length = 0; a.i = 0; }
-    if (d < MIN) { level.conn = 0; raise('conn', 2, 'conn', Math.max(1, Math.round(d / 1000))); } }
+    for (const k of ['L', 'R']) for (const a of st[k].ax) { a.T.length = a.V.length = a.J.length = 0; a.i = 0; }
+    if (d < MIN) { level.conn = 0; raise('conn', 2, 'conn', Math.max(1, Math.round(d / 1000)), air.on); } }
 
   function state() {                                       // everything the board shows: value, how much it rests on, verdict
-    const lv = (key, ok) => level[key] ? level[key] : ok ? 0 : -1, out = {hz: Math.round(rate), idle: last - activeAt, minutes: first === null ? 0 : (last - first) / MIN, conn: {lost: conn.lost, gaps: conn.gaps.length, level: Math.max(level.conn || 0, level.gaps || 0)}};
+    const lv = (key, ok) => level[key] ? level[key] : ok ? 0 : -1, out = {hz: Math.round(rate), idle: last - activeAt, minutes: first === null ? 0 : (last - first) / MIN,
+      conn: {lost: conn.lost, gaps: conn.gaps.length, late: air.hits.length, worst: air.hits.length ? Math.round(Math.max(...air.hits.map(p => p[1]))) : 0, level: Math.max(level.conn || 0, level.gaps || 0, level.air || 0)}};
     for (const k of ['L', 'R']) { const q = st[k], o = offset(q), g = q.ax[0].hits.length + q.ax[1].hits.length, m = out.minutes, ends = q.push.map(p => p.list.length ? Math.max(...p.list) : null);
       out[k] = {off: {v: o, n: q.rests, level: Math.max(lv('off' + k, q.ev.length >= 4), level['scat' + k] || -1)}, glitch: {v: g, level: Math.max(level['glitch' + k + 0] || 0, level['glitch' + k + 1] || 0) || (m >= 3 ? 0 : -1)}, jitter: {v: q.jit.length, level: lv('jit' + k, m >= 1 && rate >= 100)},
         reach: {v: ends.some(e => e == null) ? null : Math.min(...ends), n: q.push.reduce((a, p) => a + p.n, 0), level: Math.max(...[0, 1, 2, 3].map(i => level['reach' + k + i] || 0)) || (q.push.every(p => p.n >= 10) ? 0 : -1)}}; }

@@ -16,11 +16,11 @@ const LIM = {off: [.06, .12, .24], noise: [.03, .08, .16], ret: [.08, .15, .3], 
 const STEPS = [['rest', ''], ['flick', 'L'], ['circle', 'L'], ['click', 'L'], ['flick', 'R'], ['circle', 'R'], ['click', 'R']]
   .map(([kind, k]) => ({kind, k, id: k ? kind + '-' + k : kind}));
 
-// Readings come from the browser (src 'pad') or from a background reader that the host may offer (src 'hid').
-let src = '', who = '', pad = null, now = null, stamp = 0, last = 0, got = 0, began = 0, lostAt = 0, grace = 0;
+// Readings come from the browser (src 'pad') or from the raw reports that the host may offer (src 'hid'). via: 'usb', 'bt' or 'bt-short', if known.
+let src = '', who = '', via = '', pad = null, now = null, stamp = 0, last = 0, got = 0, began = 0, lostAt = 0, grace = 0;
 let at = -1, step = null, rec = null, raws = [], run = null, shown = null, timer = 0, note = '', over = null;
 let live = null;
-const trace = {L: [], R: []}, set = {dz: .1, pause: true, buzz: true, tone: false, auto: false};
+const trace = {L: [], R: []}, set = {dz: .1, pause: true, buzz: true, tone: true, auto: false};
 const mode = () => document.body.dataset.state;
 
 /* ---------- drawing ---------- */
@@ -69,8 +69,9 @@ function jumps(d, i) {                                     // separate glitches 
   for (let a = 1; a < d.length; a++) {
     const t = d[a].t, dt = t - d[a-1].t; if (gone.some(q => t > q[0] && t < q[1])) continue;
     let hit = dt < 25 && Math.abs(d[a].v[i] - d[a-1].v[i]) > Math.max(.22, dt * .02);
-    if (!hit) { const w = []; for (let b = a; b >= 0 && t - d[b].t <= 35; b--) w.push(d[b].v[i]); for (let b = a + 1; b < d.length && d[b].t - t <= 35; b++) w.push(d[b].v[i]);
-      if (w.length > 4) { w.sort((p, q) => p - q); hit = Math.abs(d[a].v[i] - w[w.length >> 1]) > .14; } }
+    if (!hit) { const w = [];                               // compared with the middle value around it. That needs both sides, next to a gap it lies off
+      for (let b = a; b >= 0 && t - d[b].t <= 35; b--) w.push(d[b].v[i]); const past = w.length; for (let b = a + 1; b < d.length && d[b].t - t <= 35; b++) w.push(d[b].v[i]);
+      if (past > 2 && w.length > past + 1) { w.sort((p, q) => p - q); hit = Math.abs(d[a].v[i] - w[w.length >> 1]) > .14; } }
     if (hit) { if (t - seen > 120) n++; seen = t; }
   }
   return n;
@@ -134,6 +135,7 @@ const make = {
       part: () => clamp(Math.abs(sum) / 3 / TAU), arcs: () => lap(clamp(Math.abs(sum) / 3 / TAU)), reach,
       partial: () => d && d.length > 9 && d[d.length-1].t - d[0].t > 3000 ? res() : null,
       feed(s) {
+        if (s.squeezed) return;                             // piled up over Bluetooth, would look like a jump
         const x = s.v[o], y = s.v[o+1], r = Math.hypot(x, y);
         if (!d) { if (r < .6) { t0 = 0; return; } t0 = t0 || s.t; if (s.t - t0 < 200) return; d = []; }
         if (d.length < 15000) d.push(s);
@@ -176,21 +178,26 @@ function pack(id, d) {                                     // raw samples, small
   return {step: id, n: d.length, dt: b64(t), v: b64(v), fmt: 'dt u8 in 0.5 ms; v u8 x5: lx ly rx ry (0..255 = -1..1), buttons bit0 L3 bit1 R3'};
 }
 const pip = (id, s) => { const e = document.querySelector('[data-p="' + id + '"]'); if (e) e.dataset.s = s; };
-const buzz = () => { try { pad?.vibrationActuator?.playEffect?.('dual-rumble', {duration: 140, strongMagnitude: .5, weakMagnitude: .5})?.catch?.(() => {}); } catch (e) {} };
+// Not for PlayStation pads: a DualSense does not vibrate from Chrome on Windows, and over Bluetooth the command can take the controller away from the game.
+const canBuzz = () => !!pad?.vibrationActuator && !/054c|dualsense|dualshock/i.test(pad.id);
+const buzz = () => { if (canBuzz()) try { pad.vibrationActuator.playEffect?.('dual-rumble', {duration: 140, strongMagnitude: .5, weakMagnitude: .5})?.catch?.(() => {}); } catch (e) {} };
+const radio = () => via.startsWith('bt');
 const state = s => { document.body.dataset.state = s; paint(); };
 function paint() {
-  const s = mode(), T = {none: W.cue.none, blocked: W.cue.blocked, ready: W.cue.ready, done: W.cue.done, over: over && [W.cue.over, over.title, over.text]}[s];
-  if (T) { $('num').textContent = T[0]; $('cue').textContent = T[1]; $('hint').textContent = (s !== 'over' && s !== 'blocked' && note && W.note[note]) || T[2]; }
+  const s = mode(), loose = !!host.direct && src === 'pad', T = {none: host.direct ? W.cue.noneDirect : W.cue.none, blocked: W.cue.blocked, ready: W.cue.ready, done: W.cue.done, over: over && [W.cue.over, over.title, over.text]}[s];
+  if (T) { $('num').textContent = T[0]; $('cue').textContent = T[1]; $('hint').textContent = (s !== 'over' && s !== 'blocked' && note && W.note[note]) || T[2] + (s === 'ready' && loose ? W.cue.radio : ''); }
   if (s === 'test') { $('num').textContent = W.cue.step(at + 1, STEPS.length); $('cue').textContent = step ? step.cue() : W.cue.next; if (!step) $('hint').textContent = ''; }
   const free = !!src && (s === 'ready' || s === 'done' || s === 'over');
   $('watch').hidden = $('go').hidden = !free; $('go').textContent = s === 'done' ? W.again : W.go; $('watch').textContent = W.watch; $('seen').textContent = W.seen;
   $('stop').hidden = s !== 'test' && s !== 'live'; $('stop').textContent = s === 'live' ? W.stopLive : W.stopTest;
   $('skip').hidden = !(s === 'test' && step && step.kind !== 'rest'); $('skip').textContent = step && step.skipText ? step.skipText() : W.skip;
-  $('seen').hidden = !(live && live.alarm); $('bar').hidden = s !== 'test';
+  $('direct').hidden = !host.direct || !(s === 'none' || s === 'ready' && loose || s === 'live' && !src); $('direct').textContent = W.direct; $('direct').className = s === 'none' ? '' : 'quiet';
+  $('buzzRow').hidden = !canBuzz(); $('seen').hidden = !(live && live.alarm); $('bar').hidden = s !== 'test';
   document.querySelector('.cue').classList.toggle('alarm', !!(live && live.alarm));
   $('board').hidden = s !== 'live' && s !== 'over'; $('result').hidden = !shown || s === 'live' || s === 'over' || s === 'test';
   for (const k of 'LR') $('fig' + k).classList.toggle('dim', !!(step && step.k && step.k !== k));
-  $('link').className = src ? 'on' : ''; $('link').textContent = !src ? W.link.none : /054c|dualsense/i.test(who) ? W.link.sony : W.link.other;
+  $('link').className = src ? 'on' : ''; $('link').textContent = !src ? W.link.none : via ? (radio() ? W.link.bt : W.link.usb) : /054c|dualsense/i.test(who) ? W.link.sony : W.link.other;
+  if (host.paint) host.paint();
 }
 function begin() {
   if (!src || step || live) return;
@@ -221,8 +228,8 @@ function end() {
 }
 
 /* ---------- readings ---------- */
-function arrive(kind, id, plain) {
-  src = kind; who = id; lostAt = 0;
+function arrive(kind, id, plain, way) {
+  src = kind; who = id; via = way || ''; lostAt = 0;
   if (live) { live.w.back(performance.now()); paint(); return beat(true); }
   note = /xinput|xbox/i.test(id) ? 'xbox' : plain ? 'plain' : '';
   if (mode() === 'none' || mode() === 'blocked') state('ready'); else paint();
@@ -237,7 +244,7 @@ function leave() {
 function take(s) {
   now = s; got++;
   if (live) return live.w.feed(s);
-  for (const k of 'LR') { const o = SIDE[k].ax, T = trace[k]; T.push([s.t, s.v[o], s.v[o+1]]); while (s.t - T[0][0] > 900) T.shift(); }
+  for (const k of 'LR') { const o = SIDE[k].ax, T = trace[k]; if (T.length && s.t - T[T.length - 1][0] < 3) continue; T.push([s.t, s.v[o], s.v[o+1]]); while (s.t - T[0][0] > 900) T.shift(); }
   if (step) { if (rec.length < 12000 && !(step.wait && step.wait(s.t))) rec.push(s); step.feed(s); }
 }
 function tick() {
@@ -284,6 +291,7 @@ function goLive() {
   drawLog(); state('live'); beat(true); scrollTo({top: 0});
 }
 function noticed(i) {
+  if (host.direct && src === 'pad' && !i.timed && /^glitch/.test(i.key)) i.fix += W.live.radio;   // not clearly a cable, and read this way a stalling link looks the same
   live.log.unshift({at: new Date(), key: i.key, level: i.level, title: i.title, text: i.text, fix: i.fix}); live.dirty = true; drawLog();
   if (i.level > 1) { live.wait.push(Object.assign({since: performance.now()}, i)); if (!set.pause) tell(); }
 }
@@ -309,11 +317,11 @@ function beat(must) {                                      // twice a second: ve
   const b = s.btn.bad, X = /xinput|xbox/i.test(who) ? W.btnXbox : W.btn;
   put('bT', row(X[6] + ' / ' + X[7], Math.max(...s.trig.map(q => q.level)), s.trig.map((q, i) => q.v == null ? N.trigNone(X[6 + i]) : N.trigAt(X[6 + i], pc(q.v))).join(', '))
     + row(N.btn, blindRate ? -1 : s.btn.level, blindRate ? N.few : b.length ? b.map(q => N.btnBad(X[q.i], q.n)).join(', ') : N.btnOk(s.btn.n))
-    + row(N.conn, s.conn.level, s.conn.lost ? N.connLost(s.conn.lost) : s.conn.gaps ? N.connGaps(s.conn.gaps) : N.connOk)
+    + row(N.conn, s.conn.level, s.conn.lost ? N.connLost(s.conn.lost) : s.conn.late ? N.connLate(s.conn.late, s.conn.worst) : s.conn.gaps ? N.connGaps(s.conn.gaps) : N.connOk)
     + row(N.rate, s.hz === 0 ? -1 : s.hz < 100 ? 1 : 0, s.hz ? N.rateAt(s.hz) : N.rateNone));
   const all = [s.L, s.R].flatMap(q => [q.off.level, q.glitch.level, q.jitter.level, q.reach.level]).concat(s.trig.map(q => q.level), s.btn.level), soft = live.log.find(i => i.level === 1), bad = live.log.filter(i => i.level > 1), a = live.alarm;
   $('num').textContent = N.since(hm(live.at)) + (live.wait.length ? N.waits : '');
-  const say = !src ? N.gone
+  const say = !src ? (radio() ? N.goneRadio : N.gone)
     : a ? [a.title, a.text + ' ' + a.fix]
     : bad.length && !live.wait.length ? [N.known, N.told([...new Set(bad.map(i => i.title))].join(', ')) + (onStick(bad) ? N.toTest : N.toLog)]
     : min < 3 ? [N.start, (src === 'hid' || host.background ? N.free : N.see) + N.soon]
@@ -340,9 +348,9 @@ function stopLive() {
   keep(); live = null; state('over'); host.status('off', '');
 }
 document.addEventListener('visibilitychange', () => {
-  const t = performance.now(); if (document.hidden) { if (live && src === 'pad') live.hidAt = t; return; }
+  const t = performance.now(); if (document.hidden) { if (live) { live.hidAt = t; live.hidGot = got; } return; }
   grace = t + 1500; lostAt = 0; if (!live || !live.hidAt) return;
-  const m = (t - live.hidAt) / 60000; live.hidAt = 0; if (m < .1) return;
+  const m = (t - live.hidAt) / 60000; live.hidAt = 0; if (m < .1 || !src || src === 'hid' && got - live.hidGot > m * 1200) return;   // raw reports keep coming in the background
   live.blind += m; live.log.unshift({at: new Date(), key: '', level: 0, title: W.live.covered[0], text: W.live.covered[1](m)}); drawLog(); beat(true);
 });
 
@@ -436,7 +444,8 @@ function drawPast() {
   }
 }
 
-$('watch').onclick = goLive; $('go').onclick = begin; $('again').onclick = () => { scrollTo({top: 0}); begin(); };
+async function link() { note = ''; paint(); note = await host.direct.ask(); paint(); if (note) scrollTo({top: 0}); }
+$('direct').onclick = link; $('watch').onclick = goLive; $('go').onclick = begin; $('again').onclick = () => { scrollTo({top: 0}); begin(); };
 $('skip').onclick = skip; $('stop').onclick = () => live ? stopLive() : halt();
 $('seen').onclick = () => { if (live) { live.alarm = null; paint(); beat(true); } };
 $('copy').onclick = async () => { if (!shown) return; const t = text(shown);
@@ -450,7 +459,7 @@ speak(WORDS[lang] ? lang : /^de/i.test(navigator.language) ? 'de' : 'en');
 host.open({                                                // what the host may ask of the page
   history(r, l) { runs = r.filter(x => x && x.L && x.R); lives = l.filter(x => x && x.at); drawPast(); if (!shown && runs[0]) show(runs[0]); },
   settings(v) { if (!touched) fill(v); if (src && set.auto && mode() === 'ready') goLive(); },
-  watch: goLive, stop: stopLive, watching: () => !!live, source: () => src, arrive, leave, take, beat
+  watch: goLive, stop: stopLive, watching: () => !!live, source: () => src, arrive, leave, take, beat, link
 });
 const clock = setInterval(tick, 4); setInterval(beat, 500);
 requestAnimationFrame(frame);
